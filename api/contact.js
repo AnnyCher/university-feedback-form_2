@@ -1,17 +1,19 @@
+export const config = {
+  runtime: 'edge'
+};
+
 const limits = {
   name: 60,
   email: 120,
   phone: 25,
-  topic: 40,
-  groupNumber: 12,
+  groupNumber: 15,
   message: 1500
 };
 
 function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
+  return Response.json(data, {
     status,
     headers: {
-      "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff"
     }
@@ -20,31 +22,18 @@ function json(data, status = 200) {
 
 function normalize(value, maxLength) {
   return String(value ?? "")
-    .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
     .trim()
     .slice(0, maxLength);
 }
 
 function isEmail(value) {
-  return /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/i.test(value);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i.test(value);
 }
 
 function isPhone(value) {
   return value === "" || /^[0-9+() -]{7,25}$/.test(value);
 }
-
-const allowedTopics = new Set([
-  "Учебный вопрос",
-  "Техническая проблема",
-  "Другое"
-]);
-
-// Формат номера группы: 1–2 цифры, 2–4 заглавные русские буквы, 1–2 цифры.
-function isGroupNumber(value) {
-  return /^[0-9]{1,2}-[А-ЯЁ]{2,4}-[0-9]{1,2}$/.test(value);
-}
-
-export const config = { runtime: "edge" };
 
 export default async function handler(request) {
   if (request.method !== "POST") {
@@ -69,39 +58,36 @@ export default async function handler(request) {
     return json({ error: "Некорректные данные формы." }, 400);
   }
 
-  // Honeypot: ботам возвращаем фиктивный успех без отправки в Telegram.
   if (normalize(body.website, 200)) {
     return json({ message: "Сообщение успешно отправлено." });
   }
 
+  // Синхронизировано с script.js (topic и groupNumber)
   const name = normalize(body.name, limits.name);
   const email = normalize(body.email, limits.email).toLowerCase();
   const phone = normalize(body.phone, limits.phone);
-  const topic = normalize(body.topic, limits.topic);
+  const topic = normalize(body.topic, 50);
   const groupNumber = normalize(body.groupNumber, limits.groupNumber);
   const message = normalize(body.message, limits.message);
   const consent = body.consent === true;
 
-  if (name.length < 2) {
-    return json({ error: "Имя должно содержать минимум 2 символа." }, 400);
+  // Базовая валидация
+  if (name.length < 2) return json({ error: "Имя должно содержать минимум 2 символа." }, 400);
+  if (!isEmail(email)) return json({ error: "Укажите корректный адрес электронной почты." }, 400);
+  if (!isPhone(phone)) return json({ error: "Проверьте формат телефона." }, 400);
+  if (message.length < 10) return json({ error: "Сообщение должно содержать минимум 10 символов." }, 400);
+  if (!consent) return json({ error: "Необходимо подтвердить согласие." }, 400);
+
+  // Серверная проверка Темы
+  const allowedTopics = ["Учебный вопрос", "Техническая проблема", "Другое"];
+  if (!topic || !allowedTopics.includes(topic)) {
+    return json({ error: "Выберите корректную тему обращения." }, 400);
   }
-  if (!isEmail(email)) {
-    return json({ error: "Укажите корректный адрес электронной почты." }, 400);
-  }
-  if (!isPhone(phone)) {
-    return json({ error: "Проверьте формат телефона." }, 400);
-  }
-  if (!allowedTopics.has(topic)) {
-    return json({ error: "Выберите тему обращения из списка." }, 400);
-  }
-  if (!isGroupNumber(groupNumber)) {
-    return json({ error: "Номер группы должен соответствовать формату, например 4-МД-5." }, 400);
-  }
-  if (message.length < 10) {
-    return json({ error: "Сообщение должно содержать минимум 10 символов." }, 400);
-  }
-  if (!consent) {
-    return json({ error: "Необходимо подтвердить согласие на обработку данных." }, 400);
+
+  // Серверная проверка Номера группы
+  const groupRegex = /^[А-Яа-яA-Za-z0-9-]{2,15}$/;
+  if (!groupNumber || !groupRegex.test(groupNumber)) {
+    return json({ error: "Некорректный номер группы." }, 400);
   }
 
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
@@ -121,16 +107,16 @@ export default async function handler(request) {
     "📩 Новое обращение с сайта",
     "",
     `Имя: ${name}`,
-    `Группа: ${groupNumber}`,
-    `Тема обращения: ${topic}`,
     `Email: ${email}`,
     `Телефон: ${phone || "не указан"}`,
+    `Группа: ${groupNumber}`,
+    `Тема: ${topic}`,
     "",
     "Сообщение:",
     message,
     "",
     `Время: ${sentAt}`
-  ].join("\\n");
+  ].join("\n");
 
   try {
     const telegramResponse = await fetch(
@@ -138,17 +124,20 @@ export default async function handler(request) {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: chatId, text: telegramText })
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: telegramText
+        })
       }
     );
 
     const telegramResult = await telegramResponse.json().catch(() => null);
     if (!telegramResponse.ok || !telegramResult?.ok) {
       console.error("Telegram API rejected the message", telegramResult?.description);
-      return json({ error: "Telegram не принял сообщение. Проверьте настройки бота." }, 502);
+      return json({ error: "Telegram не принял сообщение." }, 502);
     }
   } catch (error) {
-    console.error("Telegram request failed", error instanceof Error ? error.message : error);
+    console.error("Telegram request failed", error);
     return json({ error: "Не удалось связаться с сервисом отправки." }, 502);
   }
 
