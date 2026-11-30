@@ -59,14 +59,16 @@ form.addEventListener("submit", async (event) => {
   }
 
   const formData = new FormData(form);
+  
+  // ДОБАВЛЕН .trim() ко всем текстовым полям, чтобы убрать невидимые пробелы
   const payload = {
-    name: formData.get("name"),
-    email: formData.get("email"),
-    phone: formData.get("phone"),
+    name: formData.get("name")?.trim(),
+    email: formData.get("email")?.trim(),
+    phone: formData.get("phone")?.trim() || "",
     topic: formData.get("topic"),
-    groupNumber: formData.get("groupNumber"),
-    message: formData.get("message"),
-    website: formData.get("website"),
+    groupNumber: formData.get("groupNumber")?.trim(),
+    message: formData.get("message")?.trim(),
+    website: formData.get("website")?.trim() || "",
     consent: formData.get("consent") === "on"
   };
 
