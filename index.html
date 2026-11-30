@@ -14,8 +14,7 @@
       <div class="contact-card__intro">
         <p class="eyebrow">Облачный портал университета</p>
 
-
-	<!-- Индивидуальное задание: сведения о системе и студенте -->
+        <!-- Индивидуальное задание: сведения о системе и студенте -->
         <h2 class="system-title">Система обратной связи</h2>
         <p class="student-info">
           Выполнила: <b>Кузнецова Светлана Сергеевна</b><br>
@@ -43,7 +42,10 @@
 
         <div class="field">
           <label for="email">Электронная почта <span aria-hidden="true">*</span></label>
+          <!-- Добавлен pattern для строгой проверки, как на сервере -->
           <input id="email" name="email" type="email" maxlength="120"
+                 pattern="^[^\s@]+@[^\s@]+\.[^\s@]{2,}$"
+                 title="Введите корректный email (например, test@mail.ru)"
                  autocomplete="email" placeholder="student@example.com" required>
         </div>
 
